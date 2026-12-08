@@ -1,159 +1,113 @@
 # vim-gpgedit
 
-Edit GPG encrypted files in Vim as if they were plain text. The file is
-decrypted when you open it and encrypted again, to the same recipients, when
-you save it.
+Edit OpenPGP encrypted files in Vim like plain text. The file is decrypted
+when you open it and encrypted to the same recipients when you save it. Made
+for notes and password files shared by a group.
 
-It is meant for encrypted notes and password files that a group of people
-share. It is a single small Vim9 script and calls `gpg` only twice to open a
-file, no matter how many recipients it has.
+Two Vim9 scripts that work the same way:
+
+- `plugin/gpgedit.vim` uses GnuPG (`gpg`).
+- `plugin/sqedit.vim` uses Sequoia PGP (`sq`).
 
 ## Features
 
-- Decrypts on open and encrypts on save, keeping the recipients and the armor
-  of the file.
-- Edit the recipients in a normal buffer: `dd` removes one, a new line with a
-  name, email address or key ID adds one.
-- Plaintext goes through pipes only. It is not written to temporary, swap,
-  undo, backup or viminfo files.
-- Refuses to save if the file changed on disk since you opened it, for example
-  because a sync client replaced it.
-- Names the key when a recipient is revoked, expired or missing, and leaves the
-  file untouched.
+- Keeps recipients and armor of the file.
+- Edit the recipients in a buffer with `:GpgList`.
+- Plaintext only goes through pipes, never into temporary, swap, undo, backup
+  or viminfo files.
+- Refuses to save if the file changed on disk since you opened it.
+- Names revoked, expired or unusable keys and leaves the file untouched.
 - Warns before you remove your own key.
 
 ## Requirements
 
-- Vim 9.0 or later. Neovim is not supported, because it has no Vim9 script.
-- GnuPG 2.2 or later.
-- Linux, macOS or another Unix.
-- A graphical pinentry such as `pinentry-mac` or `pinentry-gnome3`.
-  `pinentry-curses` and `pinentry-tty` share the terminal with Vim and are
-  likely to garble the screen.
+- Vim 9.0 or later (no Neovim) on Linux, macOS or another Unix.
+- gpgedit: GnuPG 2.2 or later.
+- sqedit: `sq` 1.x.
+- A graphical pinentry such as `pinentry-mac` or `pinentry-gnome3`;
+  `pinentry-curses` garbles Vim's screen.
 
 ## Installation
-
-With Vim's built-in packages:
 
 ```sh
 git clone https://github.com/lucron/vim-gpgedit.git ~/.vim/pack/plugins/start/vim-gpgedit
 vim -u NONE -c "helptags ~/.vim/pack/plugins/start/vim-gpgedit/doc" -c q
 ```
 
-A plugin manager works too, or copy `plugin/gpgedit.vim` to `~/.vim/plugin/`.
+Or copy one of the scripts to `~/.vim/plugin/`. Remove vim-gnupg first, it
+handles the same files.
 
-Remove vim-gnupg first. Both plugins handle the same files.
+Both scripts handle the same files, so only one is active. If both are
+installed, gpgedit wins unless your vimrc says:
+
+```vim
+let g:sqedit_enable = 1
+```
 
 ## Usage
 
-Open, edit and save `*.gpg` and `*.pgp` files as usual:
+Open, edit and save `*.gpg` and `*.pgp` files as usual. For a new file, enter
+the recipients with `:GpgList` before saving.
 
-```sh
-vim passwords.gpg
-```
-
-### Recipients
-
-`:GpgList` opens the recipients of the current file:
+`:GpgList` (also `:SqList` with sqedit) shows the recipients:
 
 ```
 # dd = remove, o + name/email/key ID = add, :w = apply, :q! = cancel
-3496F67845B14AB5  Alice Example <alice@example.com>
-402D25A7ABF5F6BA  Carol Example <carol@example.com>  [REVOKED]
+3496F67845B14AB5  Ops Team <ops@example.com>
+402D25A7ABF5F6BA  Backup <backup@example.com>  [REVOKED]
 ```
 
-1. Delete lines with `dd`, add lines with `o`. Write one name, email address or
-   key ID per line.
-2. `:w` (or `:wq`) applies the list. Every line has to match exactly one usable
-   key, otherwise nothing is changed.
-3. Save the file itself with `:w`. Only then is it encrypted to the new list.
+1. Remove lines with `dd`, add one name, email address or key ID per line.
+2. `:w` applies the list. Every line must match exactly one usable key,
+   otherwise nothing changes. Ambiguous names become a list with a leading
+   `?`: keep the right line and remove the `?`.
+3. Save the file itself with `:w`.
 
-If a name matches several keys, they are listed with a leading `?`. Delete the
-wrong lines and remove the `?` from the right one. Revoked and expired keys are
-skipped when you search by name, so replacing a revoked key is `dd` on the old
-line and `o` with the same name.
+Removing a recipient does not take away older copies of the file. Change the
+secrets as well.
 
-Removing a recipient does not take away access to older copies of the file.
-Change the secrets as well.
-
-### New files
-
-Open a file that does not exist yet, enter the recipients with `:GpgList`, then
-save.
-
-### Options
-
-Files handled by the plugin. Set it in your vimrc:
+Option, set in your vimrc:
 
 ```vim
-let g:gpgedit_pattern = '*.gpg,*.pgp'
+let g:gpgedit_pattern = '*.gpg,*.pgp'   " g:sqedit_pattern for sqedit
 ```
 
-`*.asc` is not included by default, because it is also used for public keys,
-signatures and AsciiDoc.
+## gpgedit and sqedit
+
+Differences in sqedit:
+
+- gpg can read what sqedit writes as long as at least one recipient key was
+  made with gpg. If all keys were made with sq, sq uses SEIPDv2 encryption,
+  which gpg cannot read.
+- Recipients are stored as certificate fingerprints, as `sq encrypt` needs.
+- Certificates come from sq's cert store, secret keys from sq's key store or
+  gpg-agent. Import keys that only gpg knows with
+  `gpg --export <fingerprint> | sq cert import`.
+- sq rejects keys that gpg still accepts, for example keys whose
+  self-signatures use SHA-1. They show up as `[UNUSABLE]` and block saving
+  until they are re-signed (`gpg --cert-digest-algo SHA256 --quick-set-expire
+  <fingerprint> <expiry>`).
+- sq can use post-quantum keys (ML-KEM, RFC 9980). gpg cannot read those.
 
 ## Limitations
 
-- **Recipients are not checked for trust.** Files are encrypted with
-  `--trust-model always`. Check the fingerprint of a key before you add it.
-- Files are not signed. If a file was signed, the signature is lost on save.
-- Files that use a passphrase or hidden recipients open read-only.
-- `:read file.gpg` and writing a range to a `.gpg` file are not supported.
-  Writing a range is refused.
-- `viminfo`, `backup` and `writebackup` are global options in Vim. They stay
-  off for the rest of the session after you open an encrypted file.
-- Yanked text still reaches the system clipboard if you put it there, and
-  `:w notes.txt` writes plaintext because you asked for it.
-- Other plugins can see the decrypted text.
+- Recipients are not checked for trust. Check fingerprints before adding keys.
+- Files are not signed; an existing signature is lost on save.
+- Files with a passphrase or hidden recipients open read-only.
+- Writing a range or `:read file.gpg` is not supported.
+- `viminfo`, `backup` and `writebackup` stay off for the rest of the session.
+- Yanks to the clipboard, `:w notes.txt` and other plugins can still expose the
+  plaintext.
 
 ## Tests
 
 ```sh
-./test/run.sh
+./test/run.sh      # gpgedit
+./test/run-sq.sh   # sqedit
 ```
 
-The tests use a temporary keyring and never touch your own.
-
-## Credits
-
-Inspired by [vim-gnupg](https://github.com/jamessan/vim-gnupg) by James McCoy
-and Markus Braun. This is a separate implementation and shares no code with it.
-
-### Why another script?
-
-vim-gnupg works well for many people, but it was a poor fit for files shared by
-a larger group and opened with a graphical pinentry:
-
-- **Faster.** See the numbers below.
-- **Less flicker.** vim-gnupg resets the terminal after every `gpg` call, to
-  work around a problem with `pinentry-curses`
-  ([issue #64](https://github.com/jamessan/vim-gnupg/issues/64)). This script
-  expects a graphical pinentry and never resets the terminal.
-- **Fewer `gpg` calls.** vim-gnupg looks up every recipient separately when it
-  opens a file. With ten recipients that is 13 calls, here it is always two.
-- **Clearer errors.** If a recipient's key is revoked, vim-gnupg only says that
-  the message could not be encrypted. This script shows gpg's own message,
-  which names the key, and marks it in `:GpgList`.
-- **Easier recipient changes.** Searching by name skips revoked and expired
-  keys, ambiguous names become a list to pick from, and you are warned before
-  you remove your own key.
-
-Median of 15 runs, in milliseconds:
-
-| Recipients | Open: vim-gnupg | Open: vim-gpgedit | Save: vim-gnupg | Save: vim-gpgedit |
-|-----------:|----------------:|------------------:|----------------:|------------------:|
-|          1 |             118 |                81 |             278 |                34 |
-|         10 |             319 |                82 |            1495 |                45 |
-|         30 |             772 |                86 |            2394 |                73 |
-
-Opening counts from starting Vim until the text is visible; Vim alone with a
-plaintext file takes 24 ms. Measured with keys without a passphrase in a pseudo
-terminal, so time spent in pinentry is not included. Apple Silicon, Vim 9.1,
-GnuPG 2.5.24, vim-gnupg 2.7.0-dev (August 2019).
-
-vim-gnupg is the better choice if you need passphrase (symmetric) encryption,
-signing, `pinentry-curses` or a Vim older than 9.0.
+Both use temporary keys and never touch your own.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE)
+[GPL-3.0-or-later](LICENSE). Inspired by vim-gnupg, sharing no code with it.

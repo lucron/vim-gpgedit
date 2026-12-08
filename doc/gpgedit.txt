@@ -1,11 +1,12 @@
-*gpgedit.txt*	Edit GPG encrypted files, keeping their recipients
+*gpgedit.txt*	Edit OpenPGP encrypted files, keeping their recipients
 
 CONTENTS						*gpgedit*
 
 	1. Usage ............ |gpgedit-usage|
 	2. Recipients ....... |gpgedit-recipients|
 	3. Options .......... |gpgedit-options|
-	4. Limitations ...... |gpgedit-limitations|
+	4. sqedit ........... |sqedit|
+	5. Limitations ...... |gpgedit-limitations|
 
 ==============================================================================
 1. Usage						*gpgedit-usage*
@@ -45,9 +46,38 @@ g:gpgedit_pattern	Files handled by the plugin, see |autocmd-pattern|.
 			Default: "*.gpg,*.pgp"
 
 ==============================================================================
-4. Limitations						*gpgedit-limitations*
+4. sqedit						*sqedit*
 
-- Recipients are not checked for trust ("--trust-model always").
+plugin/sqedit.vim does the same as gpgedit with Sequoia PGP ("sq") instead
+of GnuPG. Only one of the two is active, because both handle the same files.
+
+							*g:sqedit_enable*
+g:sqedit_enable		Set to 1 to use sqedit when gpgedit is installed as
+			well. sqedit then replaces gpgedit, |:GpgList|
+			included. Without gpgedit, sqedit is always active.
+			Default: off
+
+							*g:sqedit_pattern*
+g:sqedit_pattern	Like |g:gpgedit_pattern|, which is also used when this
+			is not set.
+
+							*:SqList*
+:SqList			Same as |:GpgList|. Lines show certificate
+			fingerprints, which sqedit stores as recipients.
+
+Differences to gpgedit:
+- Certificates come from sq's cert store, secret keys from sq's key store or
+  gpg-agent. Keys that only gpg knows can be imported with
+  "gpg --export {fingerprint} | sq cert import".
+- sq rejects keys that gpg accepts, such as keys with SHA-1 self-signatures.
+  They are marked "[UNUSABLE]" and block saving until they are re-signed.
+- If every recipient key was made with sq, the file uses SEIPDv2 encryption,
+  which gpg cannot read.
+
+==============================================================================
+5. Limitations						*gpgedit-limitations*
+
+- Recipients are not checked for trust.
 - Files are not signed. An existing signature is lost on save.
 - Files that use a passphrase or hidden recipients open read-only.
 - 'viminfo', 'backup' and 'writebackup' stay off for the rest of the session.
